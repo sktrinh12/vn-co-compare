@@ -19,6 +19,9 @@ import { pickLocalized, translateCategory } from "../i18n/translations";
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
 const DOUBLE_TAP_SCALE = 2.5;
+const ARROW_HIT_BUFFER = 16;
+const DIVIDER_HANDLE_WIDTH = 44;
+const DIVIDER_EDGE_MARGIN_PX = 24;
 
 interface TransformState {
   x: number;
@@ -59,7 +62,7 @@ const overlayControlSx = {
     bgcolor: "rgba(0, 0, 0, 0.2)",
     color: "rgba(255, 255, 255, 0.4)",
   },
-  "&::before": { content: '""', position: "absolute", inset: -16 },
+  "&::before": { content: '""', position: "absolute", inset: -ARROW_HIT_BUFFER },
 } as const;
 
 const PanZoomModal: React.FC<PanZoomModalProps> = ({
@@ -80,6 +83,10 @@ const PanZoomModal: React.FC<PanZoomModalProps> = ({
   const dividerRef = React.useRef<HTMLDivElement | null>(null);
   const transformRef = React.useRef<TransformState>({ x: 0, y: 0, s: 1 });
   const dividerDraggingRef = React.useRef(false);
+  const dividerDragLastXRef = React.useRef(0);
+  const dividerPosRef = React.useRef(50);
+  const arrowDraggingDividerRef = React.useRef(false);
+  const arrowClickGuardUntilRef = React.useRef(0);
   const lastTapRef = React.useRef(0);
   const lastPinchEndRef = React.useRef(0);
   const transitionTimeoutRef = React.useRef(0);
@@ -180,12 +187,8 @@ const PanZoomModal: React.FC<PanZoomModalProps> = ({
     [animateT, clampT]
   );
 
-  const updateDivider = React.useCallback((clientX: number) => {
-    const el = contentRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width === 0) return;
-    const pos = clampNumber(((clientX - rect.left) / rect.width) * 100, 4, 96);
+  const applyDividerPosition = React.useCallback((pos: number) => {
+    dividerPosRef.current = pos;
     if (clipRef.current) {
       clipRef.current.style.clipPath = `inset(0 ${100 - pos}% 0 0)`;
     }
@@ -194,23 +197,116 @@ const PanZoomModal: React.FC<PanZoomModalProps> = ({
     }
   }, []);
 
-  const handleDividerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.currentTarget.setPointerCapture(event.pointerId);
+  const getDividerBounds = React.useCallback((containerRect: DOMRect) => {
+    if (containerRect.width === 0) {
+      return { min: 0, max: 100 };
+    }
+    const marginPct = (DIVIDER_EDGE_MARGIN_PX / containerRect.width) * 100;
+    return {
+      min: clampNumber(marginPct, 0, 50),
+      max: clampNumber(100 - marginPct, 50, 100),
+    };
+  }, []);
+
+  const startDividerDrag = React.useCallback((clientX: number) => {
     dividerDraggingRef.current = true;
-    updateDivider(event.clientX);
+    dividerDragLastXRef.current = clientX;
+  }, []);
+
+  const moveDividerDrag = React.useCallback(
+    (clientX: number) => {
+      if (!dividerDraggingRef.current) return;
+      const el = contentRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0) return;
+      const { min, max } = getDividerBounds(rect);
+      const deltaPct =
+        ((clientX - dividerDragLastXRef.current) / rect.width) * 100;
+      dividerDragLastXRef.current = clientX;
+      const pos = clampNumber(dividerPosRef.current + deltaPct, min, max);
+      applyDividerPosition(pos);
+    },
+    [applyDividerPosition, getDividerBounds]
+  );
+
+  const endDividerDrag = React.useCallback(() => {
+    dividerDraggingRef.current = false;
+  }, []);
+
+  const handleDividerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    startDividerDrag(event.clientX);
   };
 
   const handleDividerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (dividerDraggingRef.current) {
-      updateDivider(event.clientX);
-    }
+    moveDividerDrag(event.clientX);
   };
 
   const handleDividerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    dividerDraggingRef.current = false;
+    endDividerDrag();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+  };
+
+  const isPointOnDivider = (clientX: number): boolean => {
+    const rect = dividerRef.current?.getBoundingClientRect();
+    return Boolean(rect && clientX >= rect.left && clientX <= rect.right);
+  };
+
+  const handleArrowPointerDown = (
+    event: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (!isMobile || !canNavigate || !isPointOnDivider(event.clientX)) {
+      arrowClickGuardUntilRef.current = 0;
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    arrowDraggingDividerRef.current = true;
+    arrowClickGuardUntilRef.current = Date.now() + 500;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    startDividerDrag(event.clientX);
+  };
+
+  const handleArrowPointerMove = (
+    event: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (arrowDraggingDividerRef.current) {
+      moveDividerDrag(event.clientX);
+    }
+  };
+
+  const handleArrowPointerUp = (
+    event: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (!arrowDraggingDividerRef.current) return;
+    arrowDraggingDividerRef.current = false;
+    endDividerDrag();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    arrowClickGuardUntilRef.current = Date.now() + 100;
+  };
+
+  const handleArrowClick =
+    (action: () => void) => (event: React.MouseEvent<HTMLButtonElement>) => {
+      if (Date.now() < arrowClickGuardUntilRef.current) {
+        arrowClickGuardUntilRef.current = 0;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      action();
+    };
+
+  const arrowPointerHandlers = {
+    onPointerDown: handleArrowPointerDown,
+    onPointerMove: handleArrowPointerMove,
+    onPointerUp: handleArrowPointerUp,
+    onPointerCancel: handleArrowPointerUp,
   };
 
   const bind = useGesture(
@@ -285,13 +381,22 @@ const PanZoomModal: React.FC<PanZoomModalProps> = ({
     setLoaded1(false);
     setLoaded2(false);
     setExpanded(false);
-    if (clipRef.current) {
-      clipRef.current.style.clipPath = "inset(0 50% 0 0)";
-    }
-    if (dividerRef.current) {
-      dividerRef.current.style.left = "50%";
-    }
-  }, [open, index, images, applyT]);
+    applyDividerPosition(50);
+  }, [open, index, images, applyT, applyDividerPosition]);
+
+  React.useEffect(() => {
+    if (!open || !isMobile) return;
+    const handleResize = () => {
+      const el = contentRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0) return;
+      const { min, max } = getDividerBounds(rect);
+      applyDividerPosition(clampNumber(dividerPosRef.current, min, max));
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [open, isMobile, getDividerBounds, applyDividerPosition]);
 
   React.useEffect(() => {
     if (!open || images.length < 2) return;
@@ -402,8 +507,8 @@ const PanZoomModal: React.FC<PanZoomModalProps> = ({
             top: 0,
             bottom: 0,
             left: "50%",
-            width: 44,
-            marginLeft: "-22px",
+            width: DIVIDER_HANDLE_WIDTH,
+            marginLeft: `${-DIVIDER_HANDLE_WIDTH / 2}px`,
             cursor: "ew-resize",
             zIndex: 5,
             touchAction: "none",
@@ -427,8 +532,8 @@ const PanZoomModal: React.FC<PanZoomModalProps> = ({
               top: "50%",
               left: "50%",
               transform: "translate(-50%, -50%)",
-              width: 44,
-              height: 44,
+              width: DIVIDER_HANDLE_WIDTH,
+              height: DIVIDER_HANDLE_WIDTH,
               borderRadius: "50%",
               bgcolor: "common.white",
               color: "common.black",
@@ -627,7 +732,8 @@ const PanZoomModal: React.FC<PanZoomModalProps> = ({
             </Box>
 
             <IconButton
-              onClick={goPrev}
+              onClick={handleArrowClick(goPrev)}
+              {...arrowPointerHandlers}
               disabled={!canNavigate}
               aria-label={t.previous}
               sx={{
@@ -643,7 +749,8 @@ const PanZoomModal: React.FC<PanZoomModalProps> = ({
               <ArrowBackIosNewIcon sx={{ fontSize: { xs: 18, sm: 24 } }} />
             </IconButton>
             <IconButton
-              onClick={goNext}
+              onClick={handleArrowClick(goNext)}
+              {...arrowPointerHandlers}
               disabled={!canNavigate}
               aria-label={t.next}
               sx={{
