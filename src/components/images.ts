@@ -838,4 +838,24 @@ export const imgData: ImgDataInterface[] = [
       vi: "Bánh khoai mì nướng: bánh làm từ khoai mì bào, nước cốt dừa thơm dẻo béo ngậy. Thường xuất hiện trong dịp lễ tết và được yêu thích quanh năm.",
     },
   },
+  {
+    id: 43,
+    city1: "Medellin",
+    city2: "Saigon",
+    country1: "CO",
+    country2: "VN",
+    img1: "/images/vida-urbana/43-co-medellin.webp",
+    img2: "/images/vida-urbana/43-vn-saigon.webp",
+    category: "Vida Urbana",
+    description1: {
+      es: "Un vendedor ambulante empuja su carrito con sombrilla amarilla por una calle soleada de Medellín, junto a un motociclista con caja de reparto.",
+      en: "A street vendor pushes a cart with a yellow umbrella along a sunny street in Medellín, next to a motorcyclist with a delivery box.",
+      vi: "Một người bán hàng rong đẩy xe có ô vàng trên con phố nắng ở Medellín, bên cạnh một người đi xe máy chở thùng hàng.",
+    },
+    description2: {
+      es: "Un vendedor ambulante con carrito y sombrilla multicolor vende frutas en una calle concurrida de Saigón, junto a un bus azul y motos.",
+      en: "A street vendor with a cart and colorful umbrella sells fruit on a busy Saigon street, next to a blue bus and motorbikes.",
+      vi: "Một người bán hàng rong với xe đẩy và chiếc ô nhiều màu bán trái cây trên con phố đông đúc ở Sài Gòn, bên cạnh xe buýt xanh và xe máy.",
+    },
+  },
 ];
